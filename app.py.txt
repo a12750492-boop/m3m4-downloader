@@ -1,0 +1,65 @@
+from flask import Flask, request, jsonify
+import yt_dlp
+
+app = Flask(__name__)
+
+def sizeof_fmt(num, suffix="B"):
+    if num is None:
+        return "?"
+    for unit in ["", "K", "M", "G", "T", "P"]:
+        if abs(num) < 1024.0:
+            return f"{num:.1f}{unit}{suffix}"
+        num /= 1024.0
+    return f"{num:.1f}Y{suffix}"
+
+@app.route("/api/download", methods=["POST"])
+def download():
+    try:
+        data = request.get_json()
+        url = data.get("url")
+        fmt = data.get("format", "mp4")
+
+        if not url:
+            return jsonify({"success": False, "error": "no URL provided"})
+
+        ydl_opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "skip_download": True,
+        }
+
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+
+        options = []
+
+        if fmt == "mp3":
+            # جودات الصوت
+            for f in info["formats"]:
+                if f.get("acodec") != "none" and f.get("vcodec") == "none":
+                    options.append({
+                        "label": f"{f.get('abr', '?')}kbps MP3",
+                        "size": sizeof_fmt(f.get("filesize")),
+                        "download": f["url"]
+                    })
+        else:  # mp4
+            # جودات الفيديو
+            for f in info["formats"]:
+                if f.get("vcodec") != "none" and f.get("ext") == "mp4":
+                    options.append({
+                        "label": f"{f.get('height', '?')}p",
+                        "size": sizeof_fmt(f.get("filesize")),
+                        "download": f["url"]
+                    })
+
+        if not options:
+            return jsonify({"success": False, "error": "no formats found"})
+
+        return jsonify({"success": True, "options": options})
+
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
